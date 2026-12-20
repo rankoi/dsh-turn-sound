@@ -145,8 +145,10 @@ window.__ModuleLoader__.load({
       }
 
       // Replay queued sounds once audio is available and the page is visible.
-      // At most one sound per flush; a request needing the user wins over the
-      // completion chime.
+      // A request needing the user wins over the completion chime; at most one
+      // sound plays per flush. Only the sound that actually played is removed
+      // from the queue, so a second queued kind (or a failed playback) survives
+      // for the next wake instead of being silently dropped.
       function flush() {
         if (flushing) return;
         if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -155,10 +157,11 @@ window.__ModuleLoader__.load({
           const now = Date.now();
           const fresh = (kind) => queued[kind] !== 0 && now - queued[kind] <= PENDING_TTL_MS;
           const play = fresh('attention') ? 'attention' : (fresh('done') ? 'done' : null);
-          queued.done = 0;
-          queued.attention = 0;
-          if (play === 'attention') schedule('attention', ATTENTION_NOTES, 'triangle', ATTENTION_PEAK, 0.09, 0.13);
-          else if (play === 'done') schedule('done', DONE_NOTES, 'sine', DONE_PEAK, 0.16, 0.11);
+          if (play === null) return;
+          const played = play === 'attention'
+            ? schedule('attention', ATTENTION_NOTES, 'triangle', ATTENTION_PEAK, 0.09, 0.13)
+            : schedule('done', DONE_NOTES, 'sine', DONE_PEAK, 0.16, 0.11);
+          if (played) queued[play] = 0;
         } finally {
           flushing = false;
         }
@@ -347,6 +350,9 @@ window.__ModuleLoader__.load({
         document.addEventListener('pointerdown', unlock, true);
         document.addEventListener('keydown', unlock, true);
         document.addEventListener('visibilitychange', onVisibility);
+        // Returning from another window does not always fire visibilitychange,
+        // so resume audio and replay the queue on window focus as well.
+        window.addEventListener('focus', unlock);
         player.ensure();
 
         function reconcile(play) {
@@ -381,6 +387,7 @@ window.__ModuleLoader__.load({
             document.removeEventListener('pointerdown', unlock, true);
             document.removeEventListener('keydown', unlock, true);
             document.removeEventListener('visibilitychange', onVisibility);
+            window.removeEventListener('focus', unlock);
             player.dispose();
           };
         }, 'turn-sound: session status sounds');
