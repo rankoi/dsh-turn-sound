@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Turn notification sound",
+    "description": "Plays a short chime when a session's answer finishes, or when the agent needs your input such as an approval or a question. Configure the sounds under Settings → General → Notifications."
+  }
+}

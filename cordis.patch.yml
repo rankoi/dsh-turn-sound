@@ -1,0 +1,4 @@
+- insert:
+    - id: turn-sound
+      name: '@local/turn-sound'
+      config: {}
