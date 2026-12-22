@@ -180,6 +180,15 @@ window.__ModuleLoader__.load({
           resume();
           return;
         }
+        // Hidden (minimized/backgrounded) windows have their output suppressed
+        // by the browser even while the context reports 'running'; queue so the
+        // sound replays when the page becomes visible again.
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+          queued[kind] = now;
+          lastPlayed[kind] = now;
+          resume();
+          return;
+        }
         const volume = store.getSnapshot().volume;
         if (volume <= 0) return;
         lastPlayed[kind] = now;
@@ -191,8 +200,28 @@ window.__ModuleLoader__.load({
         // Resume audio and replay anything queued; safe to call on gestures
         // and visibility changes.
         wake() {
-          ensure();
-          if (audio && audio.state === 'running') flush();
+          const ac = ensure();
+          if (!ac) return;
+          if (ac.state === 'running') {
+            flush();
+            return;
+          }
+          // resume() completes asynchronously; replay the queue once the
+          // context actually reaches 'running' (the statechange listener also
+          // flushes; this closes the ordering gap and surfaces failures).
+          try {
+            ac.resume().then(() => {
+              if (audio === ac && ac.state === 'running') flush();
+            }).catch((error) => {
+              try {
+                console.warn('[turn-sound] AudioContext resume failed:', error);
+              } catch (cause) {
+                // Logging is best-effort.
+              }
+            });
+          } catch (cause) {
+            // A failed resume must never break the gesture listener.
+          }
         },
         playDone: (force) => notes('done', DONE_NOTES, 'sine', DONE_PEAK, 0.16, 0.11, force),
         playAttention: (force) => notes('attention', ATTENTION_NOTES, 'triangle', ATTENTION_PEAK, 0.09, 0.13, force),
