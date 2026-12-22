@@ -65,14 +65,16 @@ window.__ModuleLoader__.load({
     const DONE_NOTES = [659.25, 987.77];
     const ATTENTION_NOTES = [1046.5, 1567.98];
     // Base peaks at 100% volume. Raised 2x after user feedback that the
-    // original levels (0.22 / 0.25) were too quiet even at maximum.
-    const DONE_PEAK = 0.44;
-    const ATTENTION_PEAK = 0.5;
+    // original levels (0.22 / 0.25) were too quiet even at maximum, then ~3x
+    // again on request; a limiter (see ensure) keeps >full-scale peaks clean.
+    const DONE_PEAK = 1.3;
+    const ATTENTION_PEAK = 1.4;
     const MIN_INTERVAL_MS = 300;
     const PENDING_TTL_MS = 5 * 60 * 1000;
 
     function createPlayer(store) {
       let audio = null;
+      let limiter = null;
       let broken = false;
       let lastTest = 0;
       let flushing = false;
@@ -106,6 +108,15 @@ window.__ModuleLoader__.load({
             const Ctor = window.AudioContext || window.webkitAudioContext;
             if (!Ctor) { markBroken(); return null; }
             audio = new Ctor();
+            // Safety limiter: peaks above full scale are squared off instead of
+            // hard-clipping, so the louder chimes stay clean at any volume.
+            limiter = audio.createDynamicsCompressor();
+            limiter.threshold.value = -1;
+            limiter.knee.value = 0;
+            limiter.ratio.value = 20;
+            limiter.attack.value = 0.002;
+            limiter.release.value = 0.06;
+            limiter.connect(audio.destination);
             audio.addEventListener('statechange', onStateChange);
           }
           resume();
@@ -128,12 +139,12 @@ window.__ModuleLoader__.load({
             const gain = audio.createGain();
             osc.type = type;
             osc.frequency.setValueAtTime(freq, start);
-            const peak = basePeak * volume;
+            const peak = Math.min(basePeak * volume, 2);
             gain.gain.setValueAtTime(0.0001, start);
             gain.gain.exponentialRampToValueAtTime(peak, start + 0.012);
             gain.gain.exponentialRampToValueAtTime(0.0001, start + noteDur);
             osc.connect(gain);
-            gain.connect(audio.destination);
+            gain.connect(limiter || audio.destination);
             osc.start(start);
             osc.stop(start + noteDur + 0.05);
           });
